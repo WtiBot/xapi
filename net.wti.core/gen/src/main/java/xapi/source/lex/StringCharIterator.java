@@ -43,12 +43,15 @@ public class StringCharIterator implements CharIterator {
     @Override
     public CharSequence consume(final int size) {
         final int was = current;
-        // Defensive checks to surface stream misalignment early and clearly
+        // Defensive checks to surface stream misalignment early and clearly.
+        // Messages carry positions and counts only, never the content itself:
+        // callers decode private payloads (e.g. note text) through this iterator,
+        // and these messages end up in logs.
         if (size < 0) {
             throw new IllegalStateException(
                     "StringCharIterator.consume called with negative size: " + size +
                             " at position " + was + " of " + length +
-                            "; remaining='" + safeRemainderPreview(64) + "'"
+                            "; remaining=" + (length - was)
             );
         }
         final int next = was + size;
@@ -56,22 +59,25 @@ public class StringCharIterator implements CharIterator {
             throw new IllegalStateException(
                     "StringCharIterator.consume overflow: requested " + size +
                             " chars at position " + was + " exceeds length " + length +
-                            "; remaining=" + (length - was) +
-                            "; remainder='" + safeRemainderPreview(64) + "'"
+                            "; remaining=" + (length - was)
             );
         }
         current = next;
         return content.subSequence(was, current);
     }
 
-    private String safeRemainderPreview(int max) {
-        final int start = Math.max(0, current);
-        final int end = Math.min(length, start + Math.max(0, max));
-        try {
-            return content.subSequence(start, end).toString();
-        } catch (Throwable t) {
-            return "<unavailable>";
-        }
+    /**
+     * @return the index of the next character to be read.
+     */
+    public int position() {
+        return current;
+    }
+
+    /**
+     * @return the total number of characters in the underlying content.
+     */
+    public int length() {
+        return length;
     }
 
     @Override
