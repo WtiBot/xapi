@@ -174,17 +174,29 @@ public class ModelSerializerDefault<M extends Model> implements ModelSerializer<
         return buffer.toSource();
     }
 
-    // Small helper to preview remaining input when reading
+    // Small helper to describe the read position in debug logs.
+    // The encoded source can hold private model content (e.g. note text), so this
+    // reports only where the reader is, never the characters themselves.
+    // The max parameter is kept so existing call sites stay unchanged; it is unused.
     private static String preview(CharIterator src, int max) {
-        try {
-            final String s = src.toString();
-            if (s == null) {
-                return "<null>";
-            }
-            return s.length() <= max ? s : s.substring(0, max);
-        } catch (Throwable t) {
-            return "<unavailable>";
+        return describeSourcePosition(src);
+    }
+
+    /**
+     * Describes how far a reader has advanced through encoded model source,
+     * using only offsets and counts. Safe to log: it never includes source content.
+     */
+    static String describeSourcePosition(CharIterator src) {
+        if (src == null) {
+            return "<no source>";
         }
+        if (src instanceof StringCharIterator) {
+            final StringCharIterator chars = (StringCharIterator) src;
+            final int position = chars.position();
+            final int length = chars.length();
+            return "position " + position + " of " + length + " (" + (length - position) + " unread)";
+        }
+        return "position unknown (" + src.getClass().getName() + ")";
     }
 
 
@@ -1332,7 +1344,7 @@ public class ModelSerializerDefault<M extends Model> implements ModelSerializer<
             key = null;
         }
         final M model = (M) ctx.getModel();
-        assert model != null : "Null model found " + src;
+        assert model != null : "Null model found at source " + describeSourcePosition(src);
         model.setKey(key);
         if (ctx.isSubModel() && keyOnly) {
             if (key == null) {
@@ -1369,9 +1381,15 @@ public class ModelSerializerDefault<M extends Model> implements ModelSerializer<
             try {
                 readProperty(model, propertyName, src, doNotAttach, ctx);
             } catch (Throwable t) {
+                // Log metadata only. The model's toString() prints values already decoded, and the
+                // unread source holds the rest of the encoded record; either can carry private
+                // content (e.g. note text), so neither goes into the log.
                 Log.loggerFor(ModelSerializerDefault.class, this)
                         .log(ModelSerializerDefault.class, Log.LogLevel.ERROR, "Unable to read property ",
-                                propertyName, " into model " + model + "\n\nFull key list:", propNames, "\nRemaining source:\n", src.consumeAll());
+                                propertyName, " into model type ", model.getType(), " key ", model.getKey(),
+                                "; source ", describeSourcePosition(src),
+                                "; cause ", t.getClass().getName(),
+                                "\nFull key list:", propNames);
                 throw t;
             }
         }
@@ -1714,7 +1732,7 @@ public class ModelSerializerDefault<M extends Model> implements ModelSerializer<
             final Object values = method.invoke(null);
             return Array.get(values, ordinal);
         } catch (final Throwable e) {
-            X_Log.error(getClass(), "Error reading enum " + propertyType + " from " + src);
+            X_Log.error(getClass(), "Error reading enum " + propertyType + " at source " + describeSourcePosition(src));
             throw X_Debug.rethrow(e);
         }
     }
