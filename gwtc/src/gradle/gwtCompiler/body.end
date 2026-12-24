@@ -12,3 +12,8 @@ tasks.withType(Test) {
 }
 import net.wti.gradle.system.tools.TestIsolator
 tasks.create("testIsolator", TestIsolator).addAll()
+
+// Compiler tests reference TreeLogger.Type directly.
+dependencies {
+    testCompileOnly("net.wetheinter:gwt-dev:2.8.0") { transitive = false }
+}

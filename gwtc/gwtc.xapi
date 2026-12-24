@@ -83,6 +83,8 @@
                 <compiler
                     requires = {
                         @transitive(test)
+                        external : "junit:junit:4.13.2",
+                        @transitive(test)
                         internal : gwtTestTools,
                         @transitive(test)
                         project : {
@@ -97,6 +99,8 @@
                     requires = {
                         @transitive(annotation_processor)
                         project : { base : api },
+                        @transitive(test)
+                        external : "junit:junit:4.13.2",
                         @transitive(test)
                         internal : gwtTestTools,
                         project : {

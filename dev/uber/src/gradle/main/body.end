@@ -49,3 +49,20 @@ artifacts {
     archives shadowJar
 }
 assemble.dependsOn(shadowJar)
+
+// The publication task is created by maven-publish after this fragment is evaluated.
+def devUberPublishTask = "publishXapiPublicationToXapiLocalRepository"
+def devUberJar = tasks.named("shadowJar", Jar).flatMap { it.archiveFile }
+def devUberPublishHint = tasks.register("explainMissingDevUberJar") {
+    if (org.gradle.util.GradleVersion.current() >= org.gradle.util.GradleVersion.version("7.4")) {
+        notCompatibleWithConfigurationCache("Reads the publication task's execution outcome")
+    }
+    doLast {
+        if (tasks.getByName(devUberPublishTask).state.failure != null && !devUberJar.get().asFile.isFile()) {
+            logger.warn("The dev uber JAR is missing. From the XApi root, rerun ./liteBuild.sh --fast --shadow (or ./fullBuild.sh --shadow if the prerequisites need rebuilding).")
+        }
+    }
+}
+tasks.matching { it.name == devUberPublishTask }.configureEach {
+    finalizedBy(devUberPublishHint)
+}
