@@ -1,0 +1,11 @@
+// Keep the existing Java/JUnit 4 tests discoverable alongside the provider Spock spec.
+apply plugin: 'groovy'
+sourceSets.test.groovy.setSrcDirs(["$rootDir/model/src/jreTest/groovy"])
+dependencies {
+    testImplementation xapiLib.spock
+    testRuntimeOnly xapiLib.junit5platform
+    testRuntimeOnly xapiLib.junit5vintage
+}
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}

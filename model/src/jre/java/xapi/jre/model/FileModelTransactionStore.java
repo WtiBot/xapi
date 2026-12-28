@@ -63,6 +63,16 @@ public final class FileModelTransactionStore implements AutoCloseable {
     T run() throws IOException;
   }
 
+  /**
+   * Trusted deployment policy for ordinary file-model changes and conditional
+   * create acknowledgments. Runs on the owner monitor with a validated key.
+   * It may read this owner synchronously; it must not mutate it or await callbacks.
+   */
+  @FunctionalInterface
+  public interface LegacyWriteGuard {
+    void check(FileModelTransactionStore owner, ModelStoreKey key) throws IOException;
+  }
+
   public static final class Conflict extends IOException {
     public Conflict(final String message) { super(message); }
   }
@@ -80,6 +90,7 @@ public final class FileModelTransactionStore implements AutoCloseable {
   private final Path pending;
   private final Path sequenceFile;
   private final Faults faults;
+  private final LegacyWriteGuard legacyWriteGuard;
   private final AtomicModelFile atomicFiles = new AtomicModelFile();
   private FileChannel ownerChannel;
   private FileLock ownerLock;
@@ -91,6 +102,16 @@ public final class FileModelTransactionStore implements AutoCloseable {
 
   public FileModelTransactionStore(final Path root) throws IOException {
     this(root, Faults.NONE);
+  }
+
+  /**
+   * Opens an owner with one immutable, explicitly installed policy. Existing
+   * constructors and privileged transactions do not use this guard.
+   */
+  public static FileModelTransactionStore withLegacyWriteGuard(final Path directory,
+      final LegacyWriteGuard guard) throws IOException {
+    return new FileModelTransactionStore(directory, Faults.NONE,
+        java.util.Objects.requireNonNull(guard, "guard"));
   }
 
   /** Immutable canonical directory identity; the owner, not an attached provider, closes the store. */
@@ -109,6 +130,7 @@ public final class FileModelTransactionStore implements AutoCloseable {
     ready();
     mutationAllowed();
     if (isProtected(key)) throw new Conflict("Protected model requires a conditional transaction");
+    checkLegacyWriteGuard(key);
     operationDepth++;
     try { return operation.run(); }
     finally { operationDepth--; }
@@ -123,12 +145,21 @@ public final class FileModelTransactionStore implements AutoCloseable {
     }
     final byte[] image = proposed.clone();
     final ModelStoreRecord existing = record(key);
+    // Even an existing-image acknowledgment discloses data, so check it before the return.
+    checkLegacyWriteGuard(key);
     if (existing.exists()) return new CreatedImage(false, existing.value());
     // record() rejects corrupt bindings and a missing protected record before this branch.
     // Other cooperating mutations cannot interleave. External filesystem writers are outside
     // the store lease contract; ATOMIC_MOVE itself is not a filesystem-wide conditional insert.
     atomicWrite(destination(key), image);
     return new CreatedImage(true, image);
+  }
+
+  private void checkLegacyWriteGuard(final ModelStoreKey key) throws IOException {
+    if (legacyWriteGuard != null) readScope(() -> {
+      legacyWriteGuard.check(this, key);
+      return null;
+    });
   }
 
   static final class CreatedImage {
@@ -171,8 +202,14 @@ public final class FileModelTransactionStore implements AutoCloseable {
   }
 
   public FileModelTransactionStore(final Path directory, final Faults faults) throws IOException {
+    this(directory, faults, null);
+  }
+
+  private FileModelTransactionStore(final Path directory, final Faults faults,
+      final LegacyWriteGuard legacyWriteGuard) throws IOException {
     root = directory.toAbsolutePath().normalize();
     this.faults = java.util.Objects.requireNonNull(faults, "faults");
+    this.legacyWriteGuard = legacyWriteGuard;
     internal = root.resolve(INTERNAL_DIRECTORY);
     revisions = internal.resolve("revisions");
     identities = internal.resolve("identities");
