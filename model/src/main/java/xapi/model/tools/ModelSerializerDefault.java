@@ -63,7 +63,7 @@ public class ModelSerializerDefault<M extends Model> implements ModelSerializer<
     }
 
     public static ModelModule deserialize(final CharIterator chars, PrimitiveSerializer primitives) {
-        final ModelModule module = new ModelModule();
+        final ModelModule module = ModelModule.preservingManifestOrder();
         module.setUuid(primitives.deserializeString(chars));
         int numStrongNames = primitives.deserializeInt(chars);
         while (numStrongNames-- > 0) {
