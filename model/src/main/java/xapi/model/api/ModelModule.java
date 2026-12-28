@@ -60,8 +60,18 @@ public class ModelModule implements Serializable {
   private transient String serialized;
 
   public ModelModule() {
-    manifests = X_Collect.newStringMap(ModelManifest.class);
+    this(false);
+  }
+
+  private ModelModule(final boolean preserveManifestOrder) {
+    manifests = preserveManifestOrder ? X_Collect.newStringMapInsertionOrdered(ModelManifest.class)
+        : X_Collect.newStringMap(ModelManifest.class);
     strongNames = X_Collect.newList(String.class);
+  }
+
+  /** Constructs an imported module whose manifests must serialize in their incoming wire order. */
+  public static ModelModule preservingManifestOrder() {
+    return new ModelModule(true);
   }
 
   public ModelModule addManifest(final ModelManifest manifest) {
